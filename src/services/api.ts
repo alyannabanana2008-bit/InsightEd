@@ -7,19 +7,79 @@ import type {
   ExportRecord,
 } from '../types/assessment';
 
-async function request<T>(
-  url: string,
-  teacherId: string,
-  options?: RequestInit
-): Promise<T> {
+const SESSION_KEY = 'insighted.session';
+
+export interface Session {
+  accessToken: string;
+  refreshToken: string;
+  userId: string;
+}
+
+export function getSession(): Session | null {
+  try {
+    return JSON.parse(window.localStorage.getItem(SESSION_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+function setSession(session: Session | null) {
+  if (session) window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  else window.localStorage.removeItem(SESSION_KEY);
+}
+
+async function post(url: string, body: unknown) {
   const res = await fetch(url, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-teacher-id': teacherId,
-      ...(options?.headers || {}),
-    },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
   });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data as Session;
+}
+
+export async function signIn(email: string, password: string) {
+  setSession(await post('/api/auth/login', { email, password }));
+}
+
+export function signOut() {
+  setSession(null);
+  window.location.reload();
+}
+
+// Shared so that parallel requests refresh the token only once.
+let refreshing: Promise<void> | null = null;
+
+function refresh() {
+  refreshing ??= post('/api/auth/refresh', { refreshToken: getSession()?.refreshToken })
+    .then(setSession)
+    .finally(() => {
+      refreshing = null;
+    });
+  return refreshing;
+}
+
+// The server identifies the teacher from the token; the id argument is not sent.
+async function request<T>(url: string, _teacherId: string, options?: RequestInit): Promise<T> {
+  const send = () =>
+    fetch(url, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${getSession()?.accessToken}`,
+        ...(options?.headers || {}),
+      },
+    });
+  let res = await send();
+  if (res.status === 401) {
+    try {
+      await refresh();
+    } catch {
+      signOut();
+    }
+    res = await send();
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -29,7 +89,7 @@ async function request<T>(
 
 export const api = {
   bootstrap(teacherId: string): Promise<BootstrapPayload> {
-    return request<BootstrapPayload>(`/api/bootstrap?teacherId=${encodeURIComponent(teacherId)}`, teacherId);
+    return request<BootstrapPayload>('/api/bootstrap', teacherId);
   },
 
   createAssessment(

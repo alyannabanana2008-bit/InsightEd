@@ -23,7 +23,7 @@ import {
   FEATURE_TUTORIAL_STORAGE_KEY,
   type FeatureTutorialId,
 } from './config/tutorialSteps';
-import { api } from './services/api';
+import { api, signOut } from './services/api';
 import type {
   Assessment,
   AssessmentTemplate,
@@ -39,8 +39,7 @@ import type {
 type MainSection = 'dashboard' | 'assessment' | 'templates' | 'bank';
 type AssessmentTab = 'builder' | 'pptx' | 'formatter' | 'collab';
 
-export default function App() {
-  const [teacherId, setTeacherId] = useState<string>('t1');
+export default function App({ userId: teacherId }: { userId: string }) {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [templates, setTemplates] = useState<AssessmentTemplate[]>([]);
@@ -209,13 +208,6 @@ export default function App() {
     setActiveAssessmentId(id);
     setAssessmentTab(tab);
     setMainSection('assessment');
-    setMobileNavOpen(false);
-  };
-
-  const handleSwitchTeacher = (nextId: string) => {
-    setTeacherId(nextId);
-    setMainSection('dashboard');
-    setActiveAssessmentId(null);
     setMobileNavOpen(false);
   };
 
@@ -489,32 +481,17 @@ export default function App() {
           </div>
         </nav>
 
-        {/* Multi-Teacher Account Switcher */}
-        <div
-          data-tour="teacher-switcher"
-          className="border-t border-slate-200 bg-slate-50/70 p-4"
-        >
-          <label
-            htmlFor="teacher-switcher"
-            className="block text-[11px] font-semibold text-slate-500"
+        {/* Signed-in account */}
+        <div data-tour="teacher-switcher" className="border-t border-slate-200 bg-slate-50/70 p-4">
+          <p className="truncate text-xs font-medium text-slate-800">{activeTeacher?.name}</p>
+          <p className="truncate text-[11px] text-slate-500">{activeTeacher?.email}</p>
+          <button
+            type="button"
+            onClick={signOut}
+            className="mt-2 text-xs font-medium text-blue-600 hover:text-blue-700"
           >
-            Active Teacher Account
-          </label>
-          <select
-            id="teacher-switcher"
-            value={teacherId}
-            onChange={(e) => handleSwitchTeacher(e.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 focus:border-blue-600 focus:outline-none"
-          >
-            {teachers.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} ({t.department})
-              </option>
-            ))}
-          </select>
-          {activeTeacher && (
-            <p className="mt-1.5 truncate text-[11px] text-slate-500">{activeTeacher.email}</p>
-          )}
+            Sign out
+          </button>
         </div>
       </aside>
 

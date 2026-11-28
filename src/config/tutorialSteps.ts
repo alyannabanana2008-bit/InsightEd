@@ -73,9 +73,9 @@ export const FEATURE_TUTORIALS: Record<FeatureTutorialId, FeatureTutorialConfig>
       },
       {
         id: 'dash-switcher',
-        title: 'Switch Teacher Accounts',
+        title: 'Your Account',
         description:
-          'Switch between faculty profiles here to preview co-teacher sharing, Editor vs. Viewer permissions, and shared dashboards.',
+          'This shows who is signed in. Use Sign out when you finish, especially on a shared computer.',
         targetSelector: '[data-tour="teacher-switcher"]',
         preferredPlacement: 'right',
         needsSidebarOnMobile: true,
