@@ -1,0 +1,6 @@
+{
+  "name": "InsightED",
+  "description": "Web-Based Assessment Management System with Automated PowerPoint Generation for Teachers",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
