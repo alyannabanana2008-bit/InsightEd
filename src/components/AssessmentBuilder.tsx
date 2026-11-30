@@ -1,3 +1,5 @@
+import { ProofreadPanel } from './ProofreadPanel';
+import { useAutoCorrect } from '../utils/useAutoCorrect';
 import React, { useState } from 'react';
 import {
   ArrowDown,
@@ -81,21 +83,85 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
   const [tplDesc, setTplDesc] = useState('');
   const [tplCategory, setTplCategory] = useState('Teacher Saved');
 
+  // Undo / redo history of the draft
+  const draftRef = React.useRef(draft);
+  const past = React.useRef<Assessment[]>([]);
+  const future = React.useRef<Assessment[]>([]);
+  const lastEdit = React.useRef({ key: '', at: 0 });
+  const autoCorrect = useAutoCorrect();
+
   // Keep synced when switching active assessment
   React.useEffect(() => {
-    setDraft(JSON.parse(JSON.stringify(assessment)));
+    draftRef.current = JSON.parse(JSON.stringify(assessment));
+    past.current = [];
+    future.current = [];
+    lastEdit.current = { key: '', at: 0 };
+    setDraft(draftRef.current);
     setDirty(false);
     setSaveMessage(null);
   }, [assessment.id, assessment.updatedAt]);
 
   const readOnly = role === 'viewer';
 
-  const patchDraft = (updater: (prev: Assessment) => Assessment) => {
-    if (readOnly) return;
-    setDraft((prev) => updater(prev));
+  const show = (next: Assessment) => {
+    draftRef.current = next;
+    setDraft(next);
     setDirty(true);
     setSaveMessage(null);
   };
+
+  // Quick typing with the same `key` is grouped into one undo step.
+  const patchDraft = (updater: (prev: Assessment) => Assessment, key = '') => {
+    if (readOnly) return;
+    const prev = draftRef.current;
+    const next = updater(prev);
+    if (next === prev) return;
+    const now = Date.now();
+    if (!key || key !== lastEdit.current.key || now - lastEdit.current.at > 1000) {
+      past.current = [...past.current.slice(-99), prev];
+    }
+    lastEdit.current = { key, at: now };
+    future.current = [];
+    show(next);
+  };
+
+  const step = (from: React.MutableRefObject<Assessment[]>, to: React.MutableRefObject<Assessment[]>) => {
+    const next = from.current.pop();
+    if (!next || readOnly) return;
+    to.current.push(draftRef.current);
+    lastEdit.current = { key: '', at: 0 };
+    autoCorrect.forget();
+    show(next);
+  };
+  const undo = () => step(past, future);
+  const redo = () => step(future, past);
+
+  const handleShortcut = (event: React.KeyboardEvent) => {
+    const key = event.key.toLowerCase();
+    if (!(event.ctrlKey || event.metaKey) || (key !== 'z' && key !== 'y')) return;
+    event.preventDefault();
+    if (key === 'y' || event.shiftKey) redo();
+    else undo();
+  };
+
+  /** Auto-correcting props for one text box. */
+  const text = (
+    key: string,
+    kind: 'prompt' | 'direction' | 'choice' | 'title',
+    apply: (prev: Assessment, value: string) => Assessment
+  ) =>
+    autoCorrect.bind(kind, (value, isCorrection) =>
+      patchDraft((prev) => apply(prev, value), isCorrection ? '' : key)
+    );
+
+  const withSection = (a: Assessment, id: string, fields: Partial<AssessmentSection>): Assessment => ({
+    ...a,
+    sections: a.sections.map((s) => (s.id === id ? { ...s, ...fields } : s)),
+  });
+  const withQuestion = (a: Assessment, id: string, change: (q: QuestionItem) => QuestionItem): Assessment => ({
+    ...a,
+    questions: a.questions.map((q) => (q.id === id ? change(q) : q)),
+  });
 
   const handleSave = async (withRevision = false) => {
     setSaving(true);
@@ -123,13 +189,6 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
           order: prev.sections.length,
         },
       ],
-    }));
-  };
-
-  const updateSection = (secId: string, fields: Partial<AssessmentSection>) => {
-    patchDraft((prev) => ({
-      ...prev,
-      sections: prev.sections.map((s) => (s.id === secId ? { ...s, ...fields } : s)),
     }));
   };
 
@@ -298,6 +357,27 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
 
           {!readOnly && (
             <>
+              {[
+                { label: 'Undo', hint: 'Ctrl+Z', run: undo, empty: past.current.length === 0 },
+                { label: 'Redo', hint: 'Ctrl+Y', run: redo, empty: future.current.length === 0 },
+              ].map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  title={b.hint}
+                  disabled={b.empty || previewMode}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={b.run}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  {b.label}
+                </button>
+              ))}
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 whitespace-nowrap">
+                <input type="checkbox" checked={autoCorrect.enabled} onChange={autoCorrect.toggle} />
+                Auto-correct
+              </label>
+
               <button
                 type="button"
                 onClick={() => setBankPickerOpen(true)}
@@ -424,7 +504,9 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
         </div>
       ) : (
         /* Editor Workspace */
-        <div className="space-y-6">
+        <div className="space-y-6" onKeyDown={handleShortcut}>
+          <ProofreadPanel assessment={draft} />
+
           {/* Metadata Card */}
           <section
             data-tour="builder-metadata"
@@ -539,7 +621,7 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
                   rows={2}
                   disabled={readOnly}
                   value={draft.instructions}
-                  onChange={(e) => patchDraft((p) => ({ ...p, instructions: e.target.value }))}
+                  {...text('instructions', 'direction', (p, v) => ({ ...p, instructions: v }))}
                   className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
                 />
               </div>
@@ -561,14 +643,14 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
                       type="text"
                       disabled={readOnly}
                       value={sec.title}
-                      onChange={(e) => updateSection(sec.id, { title: e.target.value })}
+                      {...text(`title-${sec.id}`, 'title', (p, v) => withSection(p, sec.id, { title: v }))}
                       className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-base font-semibold text-slate-900 disabled:bg-slate-50"
                     />
                     <input
                       type="text"
                       disabled={readOnly}
                       value={sec.instructions}
-                      onChange={(e) => updateSection(sec.id, { instructions: e.target.value })}
+                      {...text(`dir-${sec.id}`, 'direction', (p, v) => withSection(p, sec.id, { instructions: v }))}
                       placeholder="Section directions (optional)"
                       className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs text-slate-600 disabled:bg-slate-50"
                     />
@@ -594,7 +676,7 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
                     {secQuestions.map((q) => {
                       const globalIdx = sortedQuestions.findIndex((x) => x.id === q.id);
                       return (
-                        <div key={q.id} className="py-5 first:pt-0 last:pb-0 space-y-3">
+                        <div key={q.id} id={`question-${q.id}`} className="py-5 first:pt-0 last:pb-0 space-y-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono text-xs font-semibold text-slate-700 tabular-nums">
@@ -698,7 +780,7 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
                             rows={2}
                             disabled={readOnly}
                             value={q.prompt}
-                            onChange={(e) => updateQuestion(q.id, { prompt: e.target.value })}
+                            {...text(`prompt-${q.id}`, 'prompt', (p, v) => withQuestion(p, q.id, (item) => ({ ...item, prompt: v })))}
                             placeholder="Enter question prompt, activity instruction, or evaluation prompt..."
                             className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 disabled:bg-slate-50"
                           />
@@ -762,15 +844,15 @@ export const AssessmentBuilder: React.FC<AssessmentBuilderProps> = ({
                                     type="text"
                                     disabled={readOnly || q.type === 'true_false'}
                                     value={opt}
-                                    onChange={(e) => {
-                                      const nextOpts = [...q.options];
-                                      const wasKey = q.correctAnswer === opt;
-                                      nextOpts[oi] = e.target.value;
-                                      updateQuestion(q.id, {
-                                        options: nextOpts,
-                                        correctAnswer: wasKey ? e.target.value : q.correctAnswer,
-                                      });
-                                    }}
+                                    {...text(`opt-${q.id}-${oi}`, 'choice', (p, v) =>
+                                      withQuestion(p, q.id, (item) => ({
+                                        ...item,
+                                        options: item.options.map((o, n) => (n === oi ? v : o)),
+                                        // keep the answer key pointing at the edited choice
+                                        correctAnswer:
+                                          item.correctAnswer === item.options[oi] ? v : item.correctAnswer,
+                                      }))
+                                    )}
                                     className="flex-1 rounded-md border border-slate-200 px-2.5 py-1 text-sm text-slate-800 disabled:bg-slate-50"
                                   />
                                   {!readOnly && q.type === 'multiple_choice' && q.options.length > 2 && (

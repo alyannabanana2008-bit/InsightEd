@@ -1,7 +1,10 @@
 import React, { useState } from 'react';
-import { Download, FileText, ImagePlus, Loader2, Printer, Save } from 'lucide-react';
+import { Download, FileText, Loader2, Printer, Save } from 'lucide-react';
 import type { Assessment, CollaboratorRole, DocumentSettings } from '../types/assessment';
 import { exportAssessmentToDocx } from '../utils/exportDocx';
+import { CAPS, FOOTER_LINES, HEADER_LINES, SERIF } from '../config/schoolFormat';
+const depedSeal = '/src/assets/images/deped_seal.png';
+const schoolLogo = '/src/assets/images/cshs_logo.png';
 
 interface DocumentFormatterProps {
   assessment: Assessment;
@@ -63,16 +66,6 @@ export const DocumentFormatter: React.FC<DocumentFormatterProps> = ({
     } finally {
       setSaving(false);
     }
-  };
-
-  const handleLogoUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        setDs((prev) => ({ ...prev, schoolLogoUrl: reader.result as string }));
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const paddingClass =
@@ -195,37 +188,13 @@ export const DocumentFormatter: React.FC<DocumentFormatterProps> = ({
 
         <div className="space-y-3 border-t border-slate-200 pt-4 text-xs">
           <label className="flex items-center justify-between text-slate-700">
-            <span>Show school header & crest</span>
+            <span>Show school header & footer</span>
             <input
               type="checkbox"
               checked={ds.showSchoolHeader}
               onChange={(e) => setDs((p) => ({ ...p, showSchoolHeader: e.target.checked }))}
             />
           </label>
-          {ds.showSchoolHeader && (
-            <div className="space-y-2 rounded-lg bg-slate-50 p-3">
-              <input
-                type="text"
-                value={ds.schoolName}
-                onChange={(e) => setDs((p) => ({ ...p, schoolName: e.target.value }))}
-                placeholder="School Name"
-                className="w-full rounded border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-              />
-              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-blue-600 hover:underline">
-                <ImagePlus className="h-3.5 w-3.5" />
-                Change School Logo
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleLogoUpload(f);
-                  }}
-                />
-              </label>
-            </div>
-          )}
 
           <label className="flex items-center justify-between text-slate-700">
             <span>Include student info fields</span>
@@ -321,31 +290,33 @@ export const DocumentFormatter: React.FC<DocumentFormatterProps> = ({
           className={`print-only-sheet mx-auto max-w-[816px] rounded-xl border border-slate-200 bg-white text-slate-900 shadow-sm ${paddingClass}`}
           style={{ fontSize: `${ds.fontSize}pt`, lineHeight: 1.5 }}
         >
-          {ds.showSchoolHeader && (
-            <div className="mb-4 flex items-center justify-center gap-4 border-b border-slate-300 pb-4 text-center">
-              {ds.schoolLogoUrl && (
-                <img
-                  src={ds.schoolLogoUrl}
-                  alt="School crest"
-                  referrerPolicy="no-referrer"
-                  className="h-14 w-14 object-contain"
-                />
-              )}
-              <div>
-                <p className="text-sm font-bold uppercase tracking-wide text-slate-900">
-                  {ds.schoolName || 'Oakhaven Academy'}
-                </p>
-                <p className="text-xs text-slate-600">
-                  {assessment.subject} · {assessment.gradeLevel}
-                  {assessment.section ? ` (${assessment.section})` : ''} · {assessment.schoolYear}{' '}
-                  · {assessment.term}
-                </p>
-              </div>
-            </div>
-          )}
-
+          <table className="school-page">
+            {ds.showSchoolHeader && (
+              <thead>
+                <tr>
+                  <td>
+                    <div className="school-header">
+                      <img src={depedSeal} alt="Department of Education seal" />
+                      {HEADER_LINES.map((line) => (
+                        <div key={line.text} style={{ fontFamily: line.bold ? CAPS : SERIF, fontWeight: line.bold ? 700 : 400 }}>
+                          {line.text}
+                        </div>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              </thead>
+            )}
+            <tbody>
+              <tr>
+                <td>
           <div className="text-center">
-            <h1 className="text-lg font-bold text-slate-900">{assessment.title}</h1>
+            <h1 className="text-lg font-bold text-black">{assessment.title}</h1>
+            <p className="text-xs text-slate-600">
+              {assessment.subject} · {assessment.gradeLevel}
+              {assessment.section ? ` (${assessment.section})` : ''} · {assessment.schoolYear} ·{' '}
+              {assessment.term}
+            </p>
             <p className="text-xs text-slate-600">
               {assessment.assessmentType} · Teacher: {teacherName}
             </p>
@@ -490,8 +461,30 @@ export const DocumentFormatter: React.FC<DocumentFormatterProps> = ({
             })}
           </div>
 
+                </td>
+              </tr>
+            </tbody>
+            {ds.showSchoolHeader && (
+              <tfoot>
+                <tr>
+                  <td>
+                    <div className="footer-space" />
+                    <div className="school-footer">
+                      <img src={schoolLogo} alt="Cuenca Senior High School logo" />
+                      <div>
+                        {FOOTER_LINES.map((line) => (
+                          <p key={line}>{line}</p>
+                        ))}
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+
           {ds.showAnswerKeyPage && (
-            <div className="mt-8 border-t-2 border-dashed border-slate-300 pt-6">
+            <div className="answer-key mt-8 border-t-2 border-dashed border-slate-300 pt-6">
               <h3 className="text-sm font-bold text-slate-900">
                 Teacher Answer Key — {assessment.title}
               </h3>

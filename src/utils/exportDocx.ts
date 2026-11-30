@@ -2,6 +2,9 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  Footer,
+  Header,
+  ImageRun,
   HeadingLevel,
   Packer,
   Paragraph,
@@ -11,12 +14,73 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
+import { FOOTER_LINES, HEADER_LINES } from '../config/schoolFormat';
+const depedSeal = '/src/assets/images/deped_seal.png';
+const schoolLogo = '/src/assets/images/cshs_logo.png';
 import type { Assessment, DocumentSettings } from '../types/assessment';
 
 function formatChoiceLabel(index: number, style: DocumentSettings['choiceStyle']): string {
   if (style === 'numeric') return `${index + 1}.`;
   const code = (style === 'alpha_lower' ? 97 : 65) + index;
   return `${String.fromCharCode(code)}.`;
+}
+
+async function image(url: string, width: number, height: number) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('Could not load a school logo.');
+  return new ImageRun({ type: 'png', data: await res.arrayBuffer(), transformation: { width, height } });
+}
+
+async function schoolHeader() {
+  return new Header({
+    children: [
+      new Paragraph({ alignment: AlignmentType.CENTER, children: [await image(depedSeal, 58, 58)] }),
+      ...HEADER_LINES.map(
+        (line) =>
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [new TextRun({ text: line.text, font: line.font, bold: line.bold, size: 20 })],
+          })
+      ),
+      // Black line between the header and the paper
+      new Paragraph({
+        border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: '000000', space: 4 } },
+        spacing: { after: 160 },
+        children: [],
+      }),
+    ],
+  });
+}
+
+async function schoolFooter() {
+  const none = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+  const line = { style: BorderStyle.SINGLE, size: 12, color: '000000' };
+  const cell = (width: number, children: Paragraph[]) =>
+    new TableCell({
+      width: { size: width, type: WidthType.DXA },
+      borders: { top: line, bottom: none, left: none, right: none },
+      children,
+    });
+  return new Footer({
+    children: [
+      new Table({
+        width: { size: 9360, type: WidthType.DXA },
+        columnWidths: [1500, 7860],
+        borders: { top: line, bottom: none, left: none, right: none, insideHorizontal: none, insideVertical: none },
+        rows: [
+          new TableRow({
+            children: [
+              cell(1500, [new Paragraph({ children: [await image(schoolLogo, 80, 76)] })]),
+              cell(
+                7860,
+                FOOTER_LINES.map((text) => new Paragraph({ children: [new TextRun({ text, size: 18 })] }))
+              ),
+            ],
+          }),
+        ],
+      }),
+    ],
+  });
 }
 
 export async function exportAssessmentToDocx(
@@ -30,22 +94,6 @@ export async function exportAssessmentToDocx(
 
   const children: (Paragraph | Table)[] = [];
 
-  if (ds.showSchoolHeader) {
-    children.push(
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { after: 60 },
-        children: [
-          new TextRun({
-            text: (ds.schoolName || 'Oakhaven Academy').toUpperCase(),
-            bold: true,
-            size: fontHalfPt + 4,
-          }),
-        ],
-      })
-    );
-  }
-
   children.push(
     new Paragraph({
       alignment: AlignmentType.CENTER,
@@ -55,6 +103,7 @@ export async function exportAssessmentToDocx(
         new TextRun({
           text: assessment.title,
           bold: true,
+          color: '000000',
           size: fontHalfPt + 8,
         }),
       ],
@@ -67,7 +116,7 @@ export async function exportAssessmentToDocx(
       spacing: { after: 180 },
       children: [
         new TextRun({
-          text: `${assessment.subject} · ${assessment.gradeLevel}${assessment.section ? ` (${assessment.section})` : ''} · ${assessment.assessmentType} · Teacher: ${teacherName}`,
+          text: `${assessment.subject} · ${assessment.gradeLevel}${assessment.section ? ` (${assessment.section})` : ''} · ${assessment.schoolYear} · ${assessment.term} · ${assessment.assessmentType} · Teacher: ${teacherName}`,
           size: fontHalfPt - 2,
           color: '475569',
         }),
@@ -238,10 +287,10 @@ export async function exportAssessmentToDocx(
     }
   }
 
+  const answerKey: Paragraph[] = [];
   if (ds.showAnswerKeyPage) {
-    children.push(
+    answerKey.push(
       new Paragraph({
-        pageBreakBefore: true,
         spacing: { after: 120 },
         children: [new TextRun({ text: `Teacher Answer Key — ${assessment.title}`, bold: true, size: fontHalfPt + 4 })],
       })
@@ -250,7 +299,7 @@ export async function exportAssessmentToDocx(
       .slice()
       .sort((a, b) => a.order - b.order)
       .forEach((q, idx) => {
-        children.push(
+        answerKey.push(
           new Paragraph({
             spacing: { after: 60 },
             children: [
@@ -262,22 +311,32 @@ export async function exportAssessmentToDocx(
       });
   }
 
+  const page = {
+    size: { width: 12240, height: 15840 }, // Letter
+    margin: { top: marginTwips, right: marginTwips, bottom: marginTwips, left: marginTwips, header: 709, footer: 709 },
+  };
+  const column = ds.columns === 2 ? { count: 2, space: 480 } : undefined;
+
   const doc = new Document({
+    styles: { default: { document: { run: { font: 'Arial' } } } },
     sections: [
       {
-        properties: {
-          page: {
-            margin: {
-              top: marginTwips,
-              right: marginTwips,
-              bottom: marginTwips,
-              left: marginTwips,
-            },
-          },
-          column: ds.columns === 2 ? { count: 2, space: 480 } : undefined,
-        },
+        properties: { page, column },
+        headers: ds.showSchoolHeader ? { default: await schoolHeader() } : undefined,
+        footers: ds.showSchoolHeader ? { default: await schoolFooter() } : undefined,
         children,
       },
+      ...(answerKey.length
+        ? [
+            {
+              properties: { page, column },
+              // Explicitly empty, otherwise Word repeats the previous section's.
+              headers: { default: new Header({ children: [new Paragraph({ children: [] })] }) },
+              footers: { default: new Footer({ children: [new Paragraph({ children: [] })] }) },
+              children: answerKey,
+            },
+          ]
+        : []),
     ],
   });
 
